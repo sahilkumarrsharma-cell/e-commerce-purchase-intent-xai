@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+.env
+mlruns/
+.ipynb_checkpoints/
+.DS_Store
+.pytest_cache/
+.ruff_cache/
+models/*.joblib
+!models/baseline_logreg.joblib
+!models/best_model.joblib

@@ -1,0 +1,45 @@
+# Single source of truth for paths, seeds and column groups.
+seed: 42
+test_size: 0.2
+cv_folds: 5
+threshold: 0.5            # placeholder; replaced by a value-based threshold in Week 2
+value_per_conversion: 50.0
+intervention_cost: 5.0
+use_page_values: true     # PageValues ablation switch (see PRD section 2.2)
+
+paths:
+  data: dataset/ecommerce_sessions.csv
+  model_dir: models
+
+target: Converted
+
+columns:
+  # Counts / durations / PageValues: right-skewed with many zeros -> log1p + scale
+  log_numeric:
+    - Administrative
+    - Administrative_Duration
+    - Informational
+    - Informational_Duration
+    - ProductRelated
+    - ProductRelated_Duration
+    - PageValues
+  # Bounded rates -> scale only
+  plain_numeric:
+    - BounceRates
+    - ExitRates
+    - SpecialDay
+  # Categories (the int-coded IDs are categories, NOT quantities)
+  categorical:
+    - Month
+    - VisitorType
+    - OperatingSystems
+    - Browser
+    - Region
+    - TrafficType
+  binary:
+    - Weekend
+  engineered:
+    - TotalPagesViewed
+    - AverageTimePerPage
+    - ProductEngagementRatio
+    - ReturningVisitor
