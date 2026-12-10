@@ -38,3 +38,5 @@ Example request (include every configured raw feature):
 
 Run locally with `uvicorn src.api.app:app --reload`; open <http://127.0.0.1:8000/docs>.
 Missing or invalid fields return HTTP 422.
+Each response includes an `X-Request-ID` header. The API logs that ID, route, status, and
+duration as JSON for request tracing; it does not log the submitted session values.

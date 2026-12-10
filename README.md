@@ -6,10 +6,10 @@ scoring service, and a Streamlit analytics dashboard.
 ## Project status
 
 - [x] Week 1: configuration, logging, validated data loader, preprocessing, baseline, tests, CI, EDA
-- [x] Week 2: behavioural features, model trainer, value-based threshold, comparison artifacts
+- [x] Week 2: behavioural features, six-model trainer, out-of-fold threshold, comparison artifacts
 - [x] Week 3: SHAP, optional LIME/fallback, model card, FastAPI service
 - [x] Week 4: six-section dashboard, Docker Compose, CI image builds, AWS notes, user/API docs
-- [ ] Manual submission: record a 3–5 minute walkthrough and confirm a green remote CI run
+- [ ] Manual submission: run full six-model training, record a 3–5 minute walkthrough, and confirm CI
 
 Optional training dependencies may not all install on Python 3.15/macOS. The baseline and serving
 paths remain usable without CatBoost, MLflow, or LIME. Python 3.11 is recommended for the full
@@ -24,7 +24,7 @@ python3.11 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
-python -m src.models.train_baseline
+python -m src.models.trainer
 uvicorn src.api.app:app --reload
 ```
 
@@ -35,8 +35,15 @@ streamlit run dashboard/app.py
 ```
 
 Open <http://localhost:8501>. The dashboard calls the API for live session scoring and does not
-retrain. Prebuilt model artifacts are included under `models/`; the baseline training command
-recreates the baseline artifact.
+retrain. Prebuilt model artifacts are included under `models/`.
+
+The full trainer compares all six configured estimators, tunes the two strongest candidates using
+stratified CV, selects the threshold from out-of-fold training predictions, saves the selected
+pipeline and comparison report, and logs/registers the selected model in MLflow. It can take
+several minutes. The MLflow SQLite database and artifacts are stored locally and ignored by Git.
+For a quick Logistic Regression serving smoke test, run `python -m src.models.train_baseline`.
+On macOS, install the OpenMP runtime before training boosted models with `brew install libomp`.
+Inspect experiments with `mlflow ui --backend-store-uri sqlite:///mlflow.db`.
 
 ## Docker Compose
 
@@ -53,9 +60,9 @@ services with `docker compose down`.
 `notebooks/02_features.ipynb`, `03_modeling.ipynb`, and `04_xai.ipynb` document feature selection,
 model comparison, and explanations. The shared implementation lives in `src/`. `ModelTrainer`
 compares six estimators, computes stratified CV metrics, selects a value-based threshold, and saves
-the selected pipeline plus `models/model_comparison.json`. Native optional learners can be
-unavailable on local platforms; they report an explicit dependency/runtime error rather than
-silently substituting another model.
+the selected pipeline plus `models/model_comparison.json`. Model selection uses cross-validation
+metrics; the held-out test set is reserved for final evaluation. Native learner import failures are reported with actionable
+runtime dependency guidance rather than silently substituting another model.
 
 ## Engineering checks
 

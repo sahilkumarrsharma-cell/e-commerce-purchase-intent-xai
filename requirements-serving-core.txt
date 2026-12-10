@@ -4,3 +4,6 @@ numpy==2.4.6
 pandas==2.3.3
 scikit-learn==1.9.1
 shap==0.48.0
+xgboost==3.1.2
+lightgbm==4.6.0
+catboost==1.2.10

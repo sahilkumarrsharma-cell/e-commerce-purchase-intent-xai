@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator
+import time
+import uuid
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Any
 
 import joblib
-from fastapi import Body, FastAPI, HTTPException, Request
+from fastapi import Body, FastAPI, HTTPException, Request, Response
 from pydantic import ValidationError
 
 from src.api.schemas import build_session_schema
@@ -34,7 +36,7 @@ def create_app() -> FastAPI:
     SessionPayload = build_session_schema(cfg)
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         model_path = cfg.model_dir / "best_model.joblib"
         if not model_path.exists():
             model_path = cfg.model_dir / "baseline_logreg.joblib"
@@ -63,6 +65,33 @@ def create_app() -> FastAPI:
         description="Conversion probability and explanation API",
         lifespan=lifespan,
     )
+
+    @app.middleware("http")
+    async def log_request(
+        request: Request,
+        call_next: Callable[[Request], Awaitable[Response]],
+    ) -> Response:
+        request_id = str(uuid.uuid4())
+        started = time.perf_counter()
+        response: Response | None = None
+        try:
+            response = await call_next(request)
+            response.headers["X-Request-ID"] = request_id
+            return response
+        finally:
+            log.info(
+                json.dumps(
+                    {
+                        "event": "http_request",
+                        "request_id": request_id,
+                        "method": request.method,
+                        "path": request.url.path,
+                        "status_code": response.status_code if response is not None else 500,
+                        "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+                    },
+                    separators=(",", ":"),
+                )
+            )
 
     app.add_api_route("/health", lambda: {"status": "ok", "model_loaded": True}, methods=["GET"])
 

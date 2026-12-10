@@ -1,9 +1,11 @@
 import json
+from dataclasses import replace
 
 import numpy as np
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
+from sklearn.dummy import DummyClassifier
 
 from src.api.app import create_app
 from src.config.settings import load_settings
@@ -94,9 +96,9 @@ def test_model_comparison_artifact_contains_all_trained_results(tmp_path):
         ModelResult(
             name="logistic_regression",
             model=build_model(CFG),
-            cv_metrics={"cv_pr_auc_mean": 0.81},
+            cv_metrics={"cv_pr_auc_mean": 0.81, "cv_recall_mean": 0.8},
             test_metrics={
-                "pr_auc": 0.82,
+                "pr_auc": 0.64,
                 "recall": 0.91,
                 "precision": 0.6,
                 "f1": 0.72,
@@ -109,9 +111,9 @@ def test_model_comparison_artifact_contains_all_trained_results(tmp_path):
         ModelResult(
             name="decision_tree",
             model=build_model(CFG),
-            cv_metrics={"cv_pr_auc_mean": 0.63},
+            cv_metrics={"cv_pr_auc_mean": 0.63, "cv_recall_mean": 0.7},
             test_metrics={
-                "pr_auc": 0.64,
+                "pr_auc": 0.82,
                 "recall": 0.7,
                 "precision": 0.5,
                 "f1": 0.58,
@@ -131,6 +133,107 @@ def test_model_comparison_artifact_contains_all_trained_results(tmp_path):
         "logistic_regression",
         "decision_tree",
     ]
+
+
+def test_model_selection_uses_cross_validation_not_test_metrics(tmp_path):
+    trainer = ModelTrainer(CFG)
+    trainer.results = [
+        ModelResult(
+            name="high_test_score",
+            model=build_model(CFG),
+            cv_metrics={"cv_pr_auc_mean": 0.6, "cv_recall_mean": 0.6},
+            test_metrics={"pr_auc": 0.99, "recall": 0.99},
+            threshold=0.5,
+        ),
+        ModelResult(
+            name="high_cv_score",
+            model=build_model(CFG),
+            cv_metrics={"cv_pr_auc_mean": 0.8, "cv_recall_mean": 0.7},
+            test_metrics={"pr_auc": 0.6, "recall": 0.6},
+            threshold=0.5,
+        ),
+    ]
+
+    assert trainer.save_best(tmp_path).name == "high_cv_score"
+
+
+def test_threshold_is_selected_from_training_out_of_fold_predictions(monkeypatch):
+    import src.models.trainer as trainer_module
+
+    cfg = replace(CFG, tune_top_models=0)
+    trainer = ModelTrainer(cfg)
+    df = load_data(cfg)
+    expected_train_rows = len(trainer.split(df)[2])
+    original_threshold = trainer_module.value_based_threshold
+    observed: dict[str, int] = {}
+
+    def capture_threshold(probabilities, target, **kwargs):
+        observed["probability_rows"] = len(probabilities)
+        observed["target_rows"] = len(target)
+        return original_threshold(probabilities, target, **kwargs)
+
+    monkeypatch.setattr(trainer_module, "value_based_threshold", capture_threshold)
+    monkeypatch.setattr(
+        trainer,
+        "build_model",
+        lambda _: DummyClassifier(strategy="prior"),
+    )
+    results = trainer.train(df, model_names=("logistic_regression",))
+
+    assert observed == {
+        "probability_rows": expected_train_rows,
+        "target_rows": expected_train_rows,
+    }
+    assert len(results) == 1
+
+
+def test_trainer_tunes_candidate_with_stratified_search():
+    cfg = replace(CFG, cv_folds=2, tune_top_models=1)
+    trainer = ModelTrainer(cfg)
+
+    results = trainer.train(load_data(cfg), model_names=("logistic_regression",))
+
+    assert results[0].best_params is not None
+    assert results[0].best_params["clf__C"] in {0.1, 1.0, 10.0}
+    assert results[0].cv_metrics["cv_confusion_matrix"]
+
+
+def test_mlflow_logs_signed_model_and_registers_selected_model(tmp_path, monkeypatch):
+    import mlflow
+
+    from src.models.mlflow_tracking import REGISTERED_MODEL_NAME, log_results
+
+    monkeypatch.chdir(tmp_path)
+    cfg = replace(CFG, mlflow_tracking_uri=f"sqlite:///{tmp_path / 'mlflow.db'}")
+    df = load_data(cfg)
+    model = DummyClassifier(strategy="prior").fit(
+        df[cfg.columns.all_features],
+        df[cfg.target],
+    )
+    result = ModelResult(
+        name="dummy",
+        model=model,
+        cv_metrics={"cv_pr_auc_mean": 0.2, "cv_recall_mean": 0.1},
+        test_metrics={
+            "pr_auc": 0.2,
+            "recall": 0.1,
+            "precision": 0.2,
+            "f1": 0.1,
+            "roc_auc": 0.5,
+            "accuracy": 0.8,
+            "confusion_matrix": [[1, 0], [1, 0]],
+        },
+        threshold=0.5,
+    )
+
+    run_id = log_results([result], cfg, experiment_name="mlflow-test")
+    client = mlflow.tracking.MlflowClient(tracking_uri=cfg.mlflow_tracking_uri)
+    registered = client.get_registered_model(REGISTERED_MODEL_NAME)
+    version = registered.latest_versions[-1]
+    model_info = mlflow.models.get_model_info(f"models:/{REGISTERED_MODEL_NAME}/{version.version}")
+
+    assert version.run_id == run_id
+    assert model_info.signature is not None
 
 
 def test_explanation_outputs():
@@ -167,6 +270,7 @@ def test_api_health():
         response = client.get("/health")
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
+    assert response.headers["x-request-id"]
 
 
 def test_api_valid_prediction():

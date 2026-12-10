@@ -15,7 +15,35 @@ jobs:
       - run: ruff check .
       - run: black --check .
       - run: pytest -q
-      - name: Build API image
-        run: docker build --file docker/Dockerfile.api --tag purchase-intent-xai-api:ci .
-      - name: Build dashboard image
-        run: docker build --file docker/Dockerfile.dashboard --tag purchase-intent-xai-dashboard:ci .
+      - name: Execute notebooks and full model workflow
+        run: |
+          mkdir -p "$RUNNER_TEMP/executed-notebooks"
+          for notebook in notebooks/01_eda.ipynb notebooks/02_features.ipynb notebooks/03_modeling.ipynb notebooks/04_xai.ipynb; do
+            jupyter nbconvert --to notebook --execute "$notebook" \
+              --output-dir "$RUNNER_TEMP/executed-notebooks" \
+              --ExecutePreprocessor.timeout=1800
+          done
+          python -c "import json; report=json.load(open('models/model_comparison.json')); names={row['model'] for row in report['model_results']}; expected={'logistic_regression','decision_tree','random_forest','xgboost','lightgbm','catboost'}; assert names == expected, f'Expected six models, got {sorted(names)}'"
+          python -c "from mlflow.tracking import MlflowClient; from src.config.settings import load_settings; cfg=load_settings(); client=MlflowClient(tracking_uri=cfg.mlflow_tracking_uri); assert client.get_registered_model('purchase-intent-xai-best').latest_versions"
+      - name: Archive trained model and experiment
+        uses: actions/upload-artifact@v4
+        with:
+          name: purchase-intent-training-output
+          path: |
+            models/best_model.joblib
+            models/model_comparison.json
+            mlflow.db
+            mlartifacts/
+          if-no-files-found: error
+      - name: Build and start Docker Compose stack
+        run: docker compose up --build --detach
+      - name: Smoke-test API and dashboard containers
+        run: |
+          curl --retry 30 --retry-connrefused --retry-delay 5 --fail http://127.0.0.1:8000/health
+          curl --retry 30 --retry-connrefused --retry-delay 5 --fail http://127.0.0.1:8501/_stcore/health
+      - name: Show container logs on failure
+        if: failure()
+        run: docker compose logs
+      - name: Stop Docker Compose stack
+        if: always()
+        run: docker compose down --volumes

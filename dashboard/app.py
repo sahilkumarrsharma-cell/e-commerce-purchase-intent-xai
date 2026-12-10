@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import os
+import sys
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
 import plotly.express as px
 import requests
 import streamlit as st
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 from src.config.settings import Settings, load_settings
 from src.data.loader import load_data
@@ -247,7 +253,11 @@ def _model_comparison(cfg: Settings) -> None:
                     for key, value in result.get("test_metrics", {}).items()
                     if isinstance(value, (int, float))
                 },
-                **result.get("cv_metrics", {}),
+                **{
+                    key: value
+                    for key, value in result.get("cv_metrics", {}).items()
+                    if isinstance(value, (int, float))
+                },
             }
             for result in model_results
         ]

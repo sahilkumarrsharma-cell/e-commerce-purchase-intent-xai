@@ -13,6 +13,7 @@ flowchart LR
     XAI --> API
     Loader --> Dashboard
     Trainer --> Metrics[Model comparison metrics]
+    Trainer --> MLflow[MLflow runs + registered best model]
     Metrics --> Dashboard
     CI[GitHub Actions] --> Tests[Lint, format, tests, Docker builds]
     Tests --> API

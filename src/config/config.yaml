@@ -2,9 +2,11 @@
 seed: 42
 test_size: 0.2
 cv_folds: 5
+tune_top_models: 2
 threshold: 0.5            # placeholder; replaced by a value-based threshold in Week 2
 value_per_conversion: 50.0
 intervention_cost: 5.0
+mlflow_tracking_uri: sqlite:///mlflow.db
 use_page_values: true     # PageValues ablation switch (see PRD section 2.2)
 
 paths:

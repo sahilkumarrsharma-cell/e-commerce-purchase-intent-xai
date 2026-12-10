@@ -5,19 +5,38 @@
 Use Python 3.11 for the complete pinned environment (including native optional model packages).
 The currently used Python 3.15 environment supports the tests and serving fallback paths, but
 optional CatBoost, MLflow/PyArrow, and LIME may not have compatible prebuilt wheels.
+On macOS, install the OpenMP runtime before importing or training XGBoost/LightGBM:
+
+```bash
+brew install libomp
+```
 
 ```bash
 python3.11 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
-python -m src.models.train_baseline
+python -m src.models.trainer
 uvicorn src.api.app:app --reload
 ```
 
-The project ships the dataset and a saved selected artifact. Baseline training is optional when
-using those checked-in artifacts. `pytest -q`, `ruff check .`, and `black --check .` run local
-quality checks.
+The full trainer compares all six models, tunes the two highest-performing candidates using
+stratified CV, selects its operating threshold from out-of-fold training predictions, writes
+`models/best_model.joblib` and `models/model_comparison.json`, and logs/registers the selected
+pipeline in the local MLflow tracking store. The SQLite database and model artifacts are ignored
+by Git. Full training may take several minutes.
+
+To inspect runs and the registered model, start the local MLflow UI from the repository root:
+
+```bash
+mlflow ui --backend-store-uri sqlite:///mlflow.db
+```
+
+Open <http://127.0.0.1:5000>.
+
+For a quick serving smoke test using only Logistic Regression, run
+`python -m src.models.train_baseline` instead. `pytest -q`, `ruff check .`, and `black --check .`
+run local quality checks.
 
 ## Dashboard
 
