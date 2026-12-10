@@ -39,8 +39,8 @@ jobs:
         run: docker compose up --build --detach
       - name: Smoke-test API and dashboard containers
         run: |
-          curl --retry 30 --retry-connrefused --retry-delay 5 --fail http://127.0.0.1:8000/health
-          curl --retry 30 --retry-connrefused --retry-delay 5 --fail http://127.0.0.1:8501/_stcore/health
+          curl --retry 30 --retry-connrefused --retry-all-errors --retry-delay 5 --fail http://127.0.0.1:8000/health
+          curl --retry 30 --retry-connrefused --retry-all-errors --retry-delay 5 --fail http://127.0.0.1:8501/_stcore/health
       - name: Show container logs on failure
         if: failure()
         run: docker compose logs
